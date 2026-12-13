@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MoneyTracker - Finanzas Personales</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' }
+    </script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .calendar-day {
+            aspect-ratio: 1;
+            min-height: 60px;
+        }
+        @media (max-width: 640px) {
+            .calendar-day { min-height: 50px; }
+        }
+        .modal-overlay { animation: fadeIn 0.2s ease-out; }
+        .modal-content { animation: slideUp 0.2s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #9ca3af; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        .progress-bar-bg {
+            background: #e5e7eb;
+        }
+        .dark .progress-bar-bg {
+            background: #374155;
+        }
+        .bar-col {
+            transition: all 0.3s ease;
+        }
+        .bar-col:hover {
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body x-data="app()" x-init="init()" class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen font-sans transition-colors duration-300">
+    <div class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-40 shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 py-4">
+                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                        <span>💰</span> MoneyTracker
+                    </h1>
+                    <!-- Month/Year Selector + Actions -->
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="flex items-center bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
+                            <button @click="prevMonth()" class="p-2 rounded-md hover:bg-white dark:hover:bg-gray-600 transition text-gray-700 dark:text-gray-200" aria-label="Mes anterior">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                            </button>
+                            <span class="text-sm font-semibold text-gray-900 dark:text-white px-3 min-w-[140px] text-center" x-text="monthLabel"></span>
+                            <button @click="nextMonth()" class="p-2 rounded-md hover:bg-white dark:hover:bg-gray-600 transition text-gray-700 dark:text-gray-200" aria-label="Mes siguiente">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                            </button>
+                        </div>
+                        <button @click="openAddModal()" class="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
+                            <span class="text-lg leading-none">+</span> Nuevo Gasto
+                        </button>
+                        <button @click="toggleTheme()" class="p-2.5 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition text-gray-700 dark:text-gray-200" aria-label="Cambiar tema">
+                            <span x-text="isDark ? '☀️' : '🌙'" class="text-base"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+            <!-- Savings & Budget Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <!-- Total Gastado -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-sm text-gray-500 dark:text-gray-400 font-medium">Total Gastado</p>
+                            <p class="text-2xl font-bold text-gray-900 dark:text-white mt-1" x-text="formatCurrency(resumen?.total_gastado)"></p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                            <svg class="w-6 h-6 text-gray-600 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Límite Mensual -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <p class="text-sm text-gray-500 dark:text-gray-400 font-medium">Límite Mensual</p>
+                        <button @click="openLimitModal()" class="text-sm text-green-600 dark:text-green-400 hover:text-green-700 dark:hover:text-green-300 font-medium">Editar</button>
+                    </div>
+                    <p class="text-2xl font-bold text-gray-900 dark:text-white" x-text="formatCurrency(resumen?.limite_mensual)"></p>
+                </div>
+
+                <!-- Ahorro -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm" :class="{ 'bg-green-50/50 dark:bg-green-900/10 border-green-200 dark:border-green-800': (resumen?.ahorro ?? 0) >= 0, 'bg-amber-50/50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-800': (resumen?.ahorro ?? 0) < 0 }">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-sm font-medium" :class="{ 'text-green-700 dark:text-green-400': (resumen?.ahorro ?? 0) >= 0, 'text-amber-700 dark:text-amber-400': (resumen?.ahorro ?? 0) < 0 }" x-text="(resumen?.ahorro ?? 0) >= 0 ? 'Ahorro conseguido' : 'Sobrepresupuesto'"></p>
+                            <p class="text-2xl font-bold mt-1" :class="{ 'text-green-600 dark:text-green-400': (resumen?.ahorro ?? 0) >= 0, 'text-amber-600 dark:text-amber-400': (resumen?.ahorro ?? 0) < 0 }" x-text="formatCurrency(Math.abs(resumen?.ahorro ?? 0))"></p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl flex items-center justify-center" :class="{ 'bg-green-100 dark:bg-green-900/30': (resumen?.ahorro ?? 0) >= 0, 'bg-amber-100 dark:bg-amber-900/30': (resumen?.ahorro ?? 0) < 0 }">
+                            <span class="text-xl" x-text="(resumen?.ahorro ?? 0) >= 0 ? '🎉' : '⚠️'"></span>
+                        </div>
+                    </div>
+                    <p class="text-xs mt-2" :class="{ 'text-green-600 dark:text-green-400': (resumen?.ahorro ?? 0) >= 0, 'text-amber-600 dark:text-amber-400': (resumen?.ahorro ?? 0) < 0 }" x-text="(resumen?.ahorro ?? 0) >= 0 ? 'Llevas ahorrados ' + formatCurrency(resumen?.ahorro) + ' este mes' : 'Has superado tu presupuesto en ' + formatCurrency(Math.abs(resumen?.ahorro))"></p>
+                </div>
+            </div>
+
+            <!-- 2-column grid: Categories + Historical -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Categorías (Fintech Style) -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                        <span>📊</span> Gastos por Categoría
+                    </h2>
+                    <div x-show="!resumen?.categorias || Object.keys(resumen.categorias).length === 0" class="text-center py-8 text-gray-500 dark:text-gray-400">
+                        <p class="text-sm">No hay gastos este mes</p>
+                    </div>
+                    <template x-if="resumen?.categorias && Object.keys(resumen.categorias).length > 0">
+                        <div class="space-y-3">
+                            <template x-for="(entry) in Object.entries(resumen.categorias).sort((a, b) => b[1] - a[1])" :key="entry[0]">
+                                <div class="group">
+                                    <div class="flex items-center justify-between gap-3 mb-1.5">
+                                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                                            <span class="text-sm font-medium text-gray-900 dark:text-white truncate" x-text="entry[0]"></span>
+                                            <span class="text-xs font-semibold text-gray-900 dark:text-white whitespace-nowrap" x-text="formatCurrency(entry[1])"></span>
+                                        </div>
+                                        <span class="text-xs font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap" x-text="Math.round((entry[1] / (resumen.total_gastado || 1)) * 100) + '%'"></span>
+                                    </div>
+                                    <div class="h-2 rounded-full progress-bar-bg overflow-hidden">
+                                        <div class="h-full rounded-full transition-all duration-500 ease-out"
+                                             :style="{ width: Math.min(100, (entry[1] / (resumen.total_gastado || 1)) * 100) + '%', backgroundColor: categoryColors[entry[0]] || '#22c55e' }"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Histórico Mensual (Barras HTML/Tailwind, sin Chart.js) -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                        <span>📈</span> Histórico Mensual
+                    </h2>
+                    <div x-show="!historicalData || historicalData.length === 0" class="flex flex-col items-center justify-center h-64 text-gray-500 dark:text-gray-400">
+                        <p class="text-sm">No hay datos históricos</p>
+                    </div>
+                    <template x-if="historicalData && historicalData.length > 0">
+                        <div class="flex items-end gap-2 h-48 w-full pb-4 border-b border-gray-200 dark:border-gray-700 mb-4 relative overflow-x-auto">
+                            <template x-for="item in historicalData" :key="item.mes + '-' + item.anio">
+                                <div class="flex-1 min-w-[50px] flex flex-col items-center gap-2 bar-col" :class="{ 'opacity-100': item.es_actual, 'opacity-60': !item.es_actual }">
+                                    <span class="text-[10px] font-semibold whitespace-nowrap" :class="{ 'text-green-600 dark:text-green-400': item.es_actual, 'text-gray-500 dark:text-gray-400': !item.es_actual }" x-text="formatCurrency(item.total)"></span>
+                                    <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-full relative group">
+                                        <div class="h-full rounded-full transition-all duration-500 ease-out"
+                                             :style="{ height: item.barHeight + '%', backgroundColor: item.es_actual ? '#22c55e' : '#3b82f6' }"></div>
+                                    </div>
+                                    <span class="text-[10px] font-medium" :class="{ 'text-green-600 dark:text-green-400 font-bold': item.es_actual, 'text-gray-500 dark:text-gray-400': !item.es_actual }" x-text="item.nombre_mes"></span>
+                                </div>
+                            </template>
+                        </div>
+                        <div class="flex justify-between text-[11px] text-gray-500 dark:text-gray-400 px-2">
+                            <span>Más bajo</span>
+                            <span class="font-semibold" x-text="Math.max(...historicalData.map(d => d.total)) > 0 ? formatCurrency(Math.max(...historicalData.map(d => d.total))) : '0 €'"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Calendar -->
+            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <div>
+                        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Calendario del Mes</h2>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Haz clic en un día para ver los detalles de los gastos</p>
+                    </div>
+                </div>
+                <div class="p-5">
+                    <!-- Weekday headers -->
+                    <div class="grid grid-cols-7 gap-1 mb-2">
+                        <template x-for="day in weekDays" :key="day">
+                            <div class="text-center text-xs font-semibold text-gray-500 dark:text-gray-400 py-2" x-text="day"></div>
+                        </template>
+                    </div>
+                    <!-- Calendar grid -->
+                    <div class="grid grid-cols-7 gap-1 sm:gap-2">
+                        <template x-for="day in calendarDays" :key="day.id">
+                            <div
+                                class="calendar-day rounded-xl border flex flex-col justify-between p-2 transition relative select-none"
+                                :class="{
+                                    'border-gray-100 dark:border-gray-700/60 bg-white dark:bg-gray-800/40 hover:border-gray-300 dark:hover:border-gray-600 cursor-pointer': !day.isPadding && day.hasExpenses,
+                                    'border-gray-100 dark:border-gray-700/40 bg-white dark:bg-gray-800/20 hover:bg-gray-50 dark:hover:bg-gray-700/30 cursor-pointer': !day.isPadding && !day.hasExpenses,
+                                    'bg-gray-50/50 dark:bg-gray-900/30 border-dashed border-gray-200 dark:border-gray-800 opacity-40 cursor-default': day.isPadding,
+                                    'ring-2 ring-green-500 dark:ring-green-400': day.isToday
+                                }"
+                                @click="!day.isPadding && openDayDetail(day)"
+                                role="button"
+                                :tabindex="day.isPadding ? -1 : 0"
+                            >
+                                <div class="flex items-center justify-between w-full">
+                                    <span class="text-sm font-medium" :class="{ 'text-gray-900 dark:text-white': !day.isPadding && !day.isToday, 'text-green-600 dark:text-green-400 font-bold': day.isToday, 'text-gray-400 dark:text-gray-600': day.isPadding }" x-text="day.dayNum"></span>
+                                    <div x-show="!day.isPadding && day.hasExpenses" class="day-dot"></div>
+                                </div>
+                                <div x-show="!day.isPadding && day.hasExpenses" class="mt-1">
+                                    <span class="text-[10px] sm:text-xs font-bold text-green-600 dark:text-green-400 block truncate" x-text="formatCurrency(day.total)"></span>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Day Detail Modal -->
+        <div x-show="selectedDay" x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 modal-overlay" @click.self="closeDayDetail()">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md max-h-[80vh] flex flex-col modal-content overflow-hidden">
+                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white capitalize" x-text="selectedDayLabel"></h3>
+                    <button @click="closeDayDetail()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition text-gray-500 dark:text-gray-300">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5 scrollbar-thin space-y-3">
+                    <template x-if="dayExpenses.length === 0">
+                        <p class="text-gray-500 dark:text-gray-400 text-center py-8 text-sm">No hay gastos en este día</p>
+                    </template>
+                    <template x-for="expense in dayExpenses" :key="expense.id + '_' + expense.tipo">
+                        <div class="flex items-center justify-between p-3.5 bg-gray-50 dark:bg-gray-700/50 rounded-xl border border-gray-100 dark:border-gray-700">
+                            <div class="flex items-center gap-3 flex-1 min-w-0">
+                                <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" :class="{ 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400': expense.tipo === 'fijo', 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400': expense.tipo === 'puntual' }">
+                                    <span class="text-lg" x-text="expense.tipo === 'fijo' ? '🔄' : '📌'"></span>
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-gray-900 dark:text-white text-sm truncate" x-text="expense.nombre"></p>
+                                    <div class="flex items-center gap-2 mt-0.5">
+                                        <span class="text-xs text-gray-500 dark:text-gray-400 truncate" x-text="expense.categoria"></span>
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap" :class="{ 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300': expense.tipo === 'fijo', 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300': expense.tipo === 'puntual' }" x-text="expense.tipo === 'fijo' ? 'Fijo' : 'Puntual'"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold text-gray-900 dark:text-white whitespace-nowrap" x-text="formatCurrency(expense.precio)"></span>
+                                <button @click="openEditModal(expense)" class="p-1.5 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition rounded-lg" title="Editar" aria-label="Editar gasto">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                </button>
+                                <button @click="deleteExpense(expense)" class="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition rounded-lg" title="Eliminar" aria-label="Eliminar gasto">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add Expense Modal -->
+        <div x-show="showAddModal" x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 modal-overlay" @click.self="closeAddModal()">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] flex flex-col modal-content overflow-hidden">
+                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Nuevo Gasto</h3>
+                    <button @click="closeAddModal()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition text-gray-500 dark:text-gray-300">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <form @submit.prevent="submitExpense" class="flex-1 overflow-y-auto p-5 scrollbar-thin space-y-4">
+                    <!-- Type Selector -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Tipo de gasto</label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <label class="relative cursor-pointer">
+                                <input type="radio" name="expenseType" value="puntual" x-model="newExpense.tipo" class="sr-only peer" required>
+                                <div class="p-3.5 border-2 rounded-xl text-center transition peer-checked:border-green-500 peer-checked:bg-green-50/50 dark:peer-checked:bg-green-900/20 border-gray-200 dark:border-gray-700">
+                                    <p class="font-semibold text-sm text-gray-900 dark:text-white">Puntual</p>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Fecha exacta</p>
+                                </div>
+                            </label>
+                            <label class="relative cursor-pointer">
+                                <input type="radio" name="expenseType" value="fijo" x-model="newExpense.tipo" class="sr-only peer" required>
+                                <div class="p-3.5 border-2 rounded-xl text-center transition peer-checked:border-green-500 peer-checked:bg-green-50/50 dark:peer-checked:bg-green-900/20 border-gray-200 dark:border-gray-700">
+                                    <p class="font-semibold text-sm text-gray-900 dark:text-white">Fijo</p>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Mensual recurrente</p>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Nombre -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Concepto</label>
+                        <input type="text" x-model="newExpense.nombre" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="Ej: Supermercado, Alquiler...">
+                    </div>
+
+                    <!-- Importe -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Importe (€)</label>
+                        <input type="number" x-model.number="newExpense.precio" step="0.01" min="0.01" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="0.00">
+                    </div>
+
+                    <!-- Categoría -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Categoría</label>
+                        <select x-model="newExpense.categoria" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition">
+                            <option value="">Selecciona categoría</option>
+                            <option value="Vivienda">🏠 Vivienda</option>
+                            <option value="Alimentación">🍔 Alimentación</option>
+                            <option value="Transporte">🚌 Transporte</option>
+                            <option value="Servicios">💡 Servicios</option>
+                            <option value="Salud">💊 Salud</option>
+                            <option value="Ocio">🎮 Ocio</option>
+                            <option value="Educación">📚 Educación</option>
+                            <option value="Ropa">👕 Ropa</option>
+                            <option value="Regalos">🎁 Regalos</option>
+                            <option value="Otros">📦 Otros</option>
+                        </select>
+                    </div>
+
+                    <!-- Fecha o Día -->
+                    <template x-if="newExpense.tipo === 'puntual'">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Fecha</label>
+                            <input type="date" x-model="newExpense.fecha" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition">
+                        </div>
+                    </template>
+                    <template x-if="newExpense.tipo === 'fijo'">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Día del mes (1-31)</label>
+                            <input type="number" x-model.number="newExpense.dia_mes" min="1" max="31" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="Ej: 1">
+                        </div>
+                    </template>
+
+                    <div class="pt-2">
+                        <button type="submit" :disabled="saving" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl transition disabled:opacity-50 text-sm shadow-sm flex items-center justify-center gap-2">
+                            <span x-show="saving">Guardando...</span>
+                            <span x-show="!saving">Guardar Gasto</span>
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Fixed Expenses List Management -->
+                <div class="border-t border-gray-200 dark:border-gray-700 p-5 bg-gray-50/50 dark:bg-gray-800/50" x-show="resumen?.gastos_fijos && resumen.gastos_fijos.length > 0">
+                    <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3 flex items-center justify-between">
+                        <span>Gastos Fijos Activos</span>
+                        <span class="text-sm font-semibold" x-text="resumen.gastos_fijos.length"></span>
+                    </h4>
+                    <div class="space-y-2 max-h-40 overflow-y-auto scrollbar-thin">
+                        <template x-for="gasto in resumen.gastos_fijos" :key="gasto.id">
+                            <div class="flex items-center justify-between p-2.5 bg-white dark:bg-gray-700/60 rounded-xl border border-gray-200 dark:border-gray-700">
+                                <div class="flex-1 min-w-0">
+                                    <p class="font-medium text-xs text-gray-900 dark:text-white truncate" x-text="gasto.nombre"></p>
+                                    <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate" x-text="gasto.categoria + ' · Día ' + gasto.dia_mes"></p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-semibold text-xs text-gray-900 dark:text-white whitespace-nowrap" x-text="formatCurrency(gasto.precio)"></span>
+                                    <button @click="openEditModal({...gasto, tipo: 'fijo'})" class="p-1 text-gray-400 hover:text-green-600 dark:hover:text-green-400 transition rounded-lg" title="Editar">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                    </button>
+                                    <button @click="deleteFixedExpense(gasto.id)" class="p-1 text-gray-400 hover:text-red-500 transition rounded-lg" title="Eliminar">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Expense Modal -->
+        <div x-show="showEditModal" x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 modal-overlay" @click.self="closeEditModal()">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] flex flex-col modal-content overflow-hidden">
+                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Editar Gasto</h3>
+                    <button @click="closeEditModal()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition text-gray-500 dark:text-gray-300">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <form @submit.prevent="submitEdit" class="flex-1 overflow-y-auto p-5 scrollbar-thin space-y-4">
+                    <!-- Type Display (not editable) -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Tipo</label>
+                        <div class="px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-medium" x-text="editingExpense.tipo === 'fijo' ? 'Fijo (recurrente mensual)' : 'Puntual (fecha exacta)'"></div>
+                    </div>
+
+                    <!-- Nombre -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Concepto</label>
+                        <input type="text" x-model="editingExpense.nombre" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition">
+                    </div>
+
+                    <!-- Importe -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Importe (€)</label>
+                        <input type="number" x-model.number="editingExpense.precio" step="0.01" min="0.01" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="0.00">
+                    </div>
+
+                    <!-- Categoría -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Categoría</label>
+                        <select x-model="editingExpense.categoria" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition">
+                            <option value="Vivienda">🏠 Vivienda</option>
+                            <option value="Alimentación">🍔 Alimentación</option>
+                            <option value="Transporte">🚌 Transporte</option>
+                            <option value="Servicios">💡 Servicios</option>
+                            <option value="Salud">💊 Salud</option>
+                            <option value="Ocio">🎮 Ocio</option>
+                            <option value="Educación">📚 Educación</option>
+                            <option value="Ropa">👕 Ropa</option>
+                            <option value="Regalos">🎁 Regalos</option>
+                            <option value="Otros">📦 Otros</option>
+                        </select>
+                    </div>
+
+                    <!-- Fecha o Día -->
+                    <template x-if="editingExpense.tipo === 'puntual'">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Fecha</label>
+                            <input type="date" x-model="editingExpense.fecha" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition">
+                        </div>
+                    </template>
+                    <template x-if="editingExpense.tipo === 'fijo'">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Día del mes (1-31)</label>
+                            <input type="number" x-model.number="editingExpense.dia_mes" min="1" max="31" required class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="Ej: 1">
+                        </div>
+                    </template>
+
+                    <div class="pt-2">
+                        <button type="submit" :disabled="saving" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl transition disabled:opacity-50 text-sm shadow-sm flex items-center justify-center gap-2">
+                            <span x-show="saving">Guardando...</span>
+                            <span x-show="!saving">Guardar Cambios</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Limit Modal -->
+        <div x-show="showLimitModal" x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 modal-overlay" @click.self="closeLimitModal()">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-md modal-content overflow-hidden">
+                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Límite Mensual</h3>
+                    <button @click="closeLimitModal()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition text-gray-500 dark:text-gray-300">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <form @submit.prevent="saveLimit" class="p-5 space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Presupuesto máximo mensual (€)</label>
+                        <input type="number" x-model.number="limitValue" step="0.01" min="0" class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-green-500 focus:bg-white dark:focus:bg-gray-700 outline-none text-sm transition" placeholder="0.00">
+                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Introduce 0 para desactivar el límite.</p>
+                    </div>
+                    <div class="flex gap-3 pt-2">
+                        <button type="button" @click="closeLimitModal()" class="flex-1 py-2.5 px-4 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-semibold rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition text-sm">Cancelar</button>
+                        <button type="submit" class="flex-1 py-2.5 px-4 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl transition text-sm shadow-sm">Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const MONTH_NAMES_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+        function app() {
+            return {
+                currentDate: new Date(),
+                resumen: null,
+                historicalData: [],
+                selectedDay: null,
+                dayExpenses: [],
+                showAddModal: false,
+                showEditModal: false,
+                showLimitModal: false,
+                limitValue: 0,
+                saving: false,
+                isDark: false,
+                newExpense: {
+                    tipo: 'puntual',
+                    nombre: '',
+                    precio: 0,
+                    categoria: '',
+                    dia_mes: 1,
+                    fecha: ''
+                },
+                editingExpense: null,
+                weekDays: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+                categoryColors: {
+                    'Vivienda': '#8b5cf6',
+                    'Alimentación': '#22c55e',
+                    'Transporte': '#3b82f6',
+                    'Servicios': '#f59e0b',
+                    'Salud': '#ec4899',
+                    'Ocio': '#ef4444',
+                    'Educación': '#06b6d4',
+                    'Ropa': '#f97316',
+                    'Regalos': '#a855f7',
+                    'Otros': '#6366f1'
+                },
+
+                get monthLabel() {
+                    if (!this.currentDate) return '';
+                    return this.currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+                },
+
+                get selectedDayLabel() {
+                    if (!this.selectedDay || !this.currentDate) return '';
+                    const d = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth(), this.selectedDay.dayNum);
+                    return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+                },
+
+                get calendarDays() {
+                    if (!this.currentDate) return [];
+                    const year = this.currentDate.getFullYear();
+                    const month = this.currentDate.getMonth(); // 0-11
+
+                    const daysInMonth = new Date(year, month + 1, 0).getDate();
+                    const firstDayOfWeek = new Date(year, month, 1).getDay();
+                    const offset = (firstDayOfWeek + 6) % 7;
+
+                    const today = new Date();
+                    const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
+
+                    const days = [];
+                    let idCounter = 1;
+
+                    const prevMonthLastDay = new Date(year, month, 0).getDate();
+                    for (let i = offset - 1; i >= 0; i--) {
+                        days.push({
+                            id: `prev_${idCounter++}`,
+                            dayNum: prevMonthLastDay - i,
+                            isPadding: true,
+                            isToday: false,
+                            hasExpenses: false,
+                            total: 0
+                        });
+                    }
+
+                    for (let i = 1; i <= daysInMonth; i++) {
+                        const isToday = isCurrentMonth && today.getDate() === i;
+                        const dayExpenses = this.resumen?.gastos_por_dia?.[String(i)] || [];
+                        const hasExpenses = dayExpenses.length > 0;
+                        const total = dayExpenses.reduce((sum, e) => sum + e.precio, 0);
+
+                        days.push({
+                            id: `curr_${i}`,
+                            dayNum: i,
+                            isPadding: false,
+                            isToday,
+                            hasExpenses,
+                            total
+                        });
+                    }
+
+                    const remainingCells = (7 - (days.length % 7)) % 7;
+                    for (let i = 1; i <= remainingCells; i++) {
+                        days.push({
+                            id: `next_${idCounter++}`,
+                            dayNum: i,
+                            isPadding: true,
+                            isToday: false,
+                            hasExpenses: false,
+                            total: 0
+                        });
+                    }
+
+                    return days;
+                },
+
+                async init() {
+                    try {
+                        // Tema Dark/Light
+                        const savedTheme = localStorage.getItem('moneytracker-theme');
+                        const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                        this.isDark = savedTheme ? savedTheme === 'dark' : systemDark;
+                        this.applyTheme();
+
+                        // Fecha actual por defecto
+                        const now = new Date();
+                        this.currentDate = new Date(now.getFullYear(), now.getMonth(), 1);
+                        this.newExpense.fecha = now.toISOString().split('T')[0];
+
+                        await this.loadResumen();
+                        await this.loadHistoricalData();
+                    } catch (e) {
+                        console.error("Error en init:", e);
+                    }
+                },
+
+                applyTheme() {
+                    if (this.isDark) {
+                        document.documentElement.classList.add('dark');
+                        localStorage.setItem('moneytracker-theme', 'dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                        localStorage.setItem('moneytracker-theme', 'light');
+                    }
+                },
+
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    this.applyTheme();
+                },
+
+                formatCurrency(amount) {
+                    return new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(amount || 0);
+                },
+
+                async api(path, options = {}) {
+                    try {
+                        const res = await fetch(path, {
+                            headers: { 'Content-Type': 'application/json', ...options.headers },
+                            ...options
+                        });
+                        if (!res.ok) throw new Error(await res.text());
+                        return res.status !== 204 ? res.json() : null;
+                    } catch (e) {
+                        console.error(`API Error (${path}):`, e);
+                        throw e;
+                    }
+                },
+
+                async loadResumen() {
+                    try {
+                        const year = this.currentDate.getFullYear();
+                        const month = this.currentDate.getMonth() + 1;
+                        this.resumen = await this.api(`/api/resumen/${year}/${month}`);
+                    } catch (e) {
+                        console.error("Error cargando resumen:", e);
+                    }
+                },
+
+                async loadHistoricalData() {
+                    try {
+                        const data = await this.api('/api/historico');
+
+                        // Calcular el máximo para escalar las barras
+                        const maxTotal = data.length > 0 ? Math.max(...data.map(d => d.total)) : 0;
+                        const now = new Date();
+                        const currentMonthKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+
+                        this.historicalData = data.map(d => ({
+                            ...d,
+                            barHeight: maxTotal > 0 ? Math.round((d.total / maxTotal) * 100) : 0,
+                            es_actual: (d.anio + '-' + String(d.mes).padStart(2, '0')) === currentMonthKey,
+                            nombre_mes: MONTH_NAMES_ES[d.mes - 1]
+                        }));
+                    } catch (e) {
+                        console.error("Error cargando histórico:", e);
+                        this.historicalData = [];
+                    }
+                },
+
+                prevMonth() {
+                    this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() - 1, 1);
+                    this.loadResumen();
+                },
+
+                nextMonth() {
+                    this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 1);
+                    this.loadResumen();
+                },
+
+                openDayDetail(day) {
+                    if (day.isPadding) return;
+                    this.selectedDay = day;
+                    const dayStr = String(day.dayNum);
+                    this.dayExpenses = this.resumen?.gastos_por_dia?.[dayStr] || [];
+                },
+
+                closeDayDetail() {
+                    this.selectedDay = null;
+                    this.dayExpenses = [];
+                },
+
+                openAddModal() {
+                    this.resetNewExpense();
+                    this.showAddModal = true;
+                },
+
+                closeAddModal() {
+                    this.showAddModal = false;
+                    this.resetNewExpense();
+                },
+
+                resetNewExpense() {
+                    this.newExpense = {
+                        tipo: 'puntual',
+                        nombre: '',
+                        precio: 0,
+                        categoria: '',
+                        dia_mes: 1,
+                        fecha: new Date().toISOString().split('T')[0],
+                        mes_inicio: this.currentDate.getMonth() + 1,
+                        anio_inicio: this.currentDate.getFullYear()
+                    };
+                    this.saving = false;
+                },
+
+                openEditModal(expense) {
+                    this.editingExpense = { ...expense };
+                    this.showEditModal = true;
+                    this.closeDayDetail();
+                },
+
+                closeEditModal() {
+                    this.showEditModal = false;
+                    this.editingExpense = null;
+                },
+
+                openLimitModal() {
+                    this.limitValue = this.resumen?.limite_mensual || 0;
+                    this.showLimitModal = true;
+                },
+
+                closeLimitModal() {
+                    this.showLimitModal = false;
+                },
+
+                async submitExpense() {
+                    if (this.saving) return;
+                    this.saving = true;
+                    try {
+                        if (this.newExpense.tipo === 'fijo') {
+                            await this.api('/api/gastos-fijos', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    nombre: this.newExpense.nombre,
+                                    precio: this.newExpense.precio,
+                                    dia_mes: Number(this.newExpense.dia_mes),
+                                    categoria: this.newExpense.categoria,
+                                    mes_inicio: this.newExpense.mes_inicio,
+                                    anio_inicio: this.newExpense.anio_inicio
+                                })
+                            });
+                        } else {
+                            await this.api('/api/gastos-puntuales', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    nombre: this.newExpense.nombre,
+                                    precio: this.newExpense.precio,
+                                    fecha: this.newExpense.fecha,
+                                    categoria: this.newExpense.categoria
+                                })
+                            });
+                        }
+                        this.closeAddModal();
+                        await this.loadResumen();
+                        await this.loadHistoricalData();
+                    } catch (e) {
+                        alert('Error al guardar el gasto: ' + e.message);
+                    } finally {
+                        this.saving = false;
+                    }
+                },
+
+                async submitEdit() {
+                    if (this.saving || !this.editingExpense) return;
+                    this.saving = true;
+                    try {
+                        const wasEditingInDayModal = this.selectedDay !== null;
+                        const oldId = this.editingExpense.id;
+                        const oldTipo = this.editingExpense.tipo;
+
+                        if (this.editingExpense.tipo === 'fijo') {
+                            await this.api(`/api/gastos-fijos/${this.editingExpense.id}`, {
+                                method: 'PUT',
+                                body: JSON.stringify({
+                                    nombre: this.editingExpense.nombre,
+                                    precio: this.editingExpense.precio,
+                                    dia_mes: Number(this.editingExpense.dia_mes),
+                                    categoria: this.editingExpense.categoria,
+                                    mes_inicio: this.editingExpense.mes_inicio,
+                                    anio_inicio: this.editingExpense.anio_inicio
+                                })
+                            });
+                        } else {
+                            await this.api(`/api/gastos-puntuales/${this.editingExpense.id}`, {
+                                method: 'PUT',
+                                body: JSON.stringify({
+                                    nombre: this.editingExpense.nombre,
+                                    precio: this.editingExpense.precio,
+                                    fecha: this.editingExpense.fecha,
+                                    categoria: this.editingExpense.categoria
+                                })
+                            });
+                        }
+
+                        // Si estábamos editando desde el modal de día, actualizar la lista reactiva
+                        if (wasEditingInDayModal) {
+                            const idx = this.dayExpenses.findIndex(
+                                g => g.id === oldId && g.tipo === oldTipo
+                            );
+                            if (idx !== -1) {
+                                // Mantener el tipo original, actualizar solo los campos editables
+                                this.dayExpenses[idx] = { ...this.dayExpenses[idx], ...this.editingExpense };
+                            }
+                        }
+
+                        this.closeEditModal();
+                        await this.loadResumen();
+                        await this.loadHistoricalData();
+                    } catch (e) {
+                        alert('Error al actualizar el gasto: ' + e.message);
+                    } finally {
+                        this.saving = false;
+                    }
+                },
+
+                async deleteExpense(expense) {
+                    if (!confirm('¿Seguro que deseas eliminar este gasto?')) return;
+                    try {
+                        const endpoint = expense.tipo === 'fijo'
+                            ? `/api/gastos-fijos/${expense.id}`
+                            : `/api/gastos-puntuales/${expense.id}`;
+                        await this.api(endpoint, { method: 'DELETE' });
+
+                        // Actualizar la lista del modal inmediatamente (reactivo)
+                        this.dayExpenses = this.dayExpenses.filter(
+                            g => !(g.id === expense.id && g.tipo === expense.tipo)
+                        );
+
+                        // Si ya no quedan gastos en este día, cerrar el modal
+                        if (this.dayExpenses.length === 0) {
+                            this.closeDayDetail();
+                        }
+
+                        // Recargar resumen y histórico para calendario/barras
+                        await this.loadResumen();
+                        await this.loadHistoricalData();
+                    } catch (e) {
+                        alert('Error al eliminar: ' + e.message);
+                    }
+                },
+
+                async deleteFixedExpense(id) {
+                    if (!confirm('¿Seguro que deseas eliminar este gasto fijo?')) return;
+                    try {
+                        await this.api(`/api/gastos-fijos/${id}`, { method: 'DELETE' });
+                        await this.loadResumen();
+                        await this.loadHistoricalData();
+                    } catch (e) {
+                        alert('Error al eliminar: ' + e.message);
+                    }
+                },
+
+                async saveLimit() {
+                    try {
+                        await this.api('/api/limite-mensual', {
+                            method: 'PUT',
+                            body: JSON.stringify({ limite: Number(this.limitValue) })
+                        });
+                        this.closeLimitModal();
+                        await this.loadResumen();
+                    } catch (e) {
+                        alert('Error al guardar límite: ' + e.message);
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>

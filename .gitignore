@@ -1,0 +1,25 @@
+# Python environment
+.venv/
+env/
+venv/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# pytest cache
+.pytest_cache/
+
+# Database files (each user gets their own clean DB)
+*.db
+gastos.db
+
+# IDE / editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# UVicorn / runtime
+*.log
